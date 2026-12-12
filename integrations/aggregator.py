@@ -56,7 +56,7 @@ def get_destination_details(destination):
     # Géocodage (Open-Meteo)
     location = None
     try:
-        location = open_meteo.geocode(destination.city, destination.country)
+        location = open_meteo.get_geocode(destination.city, destination.country)
         result["location"] = make_block("open-meteo", "ok", location)
     except LocationNotFound as exc:
         result["location"] = make_block("open-meteo", "not_found", message=str(exc))
@@ -82,7 +82,7 @@ def get_destination_details(destination):
     # Pays, GraphQL
     if location:
         try:
-            country = countries.get_country(location["country_code"])
+            country = countries.get_country_info(location["country_code"])
             result["country"] = make_block("countries-graphql", "ok", country)
         except NoDataAvailable as exc:
             result["country"] = make_block("countries-graphql", "no_data", message=str(exc))
