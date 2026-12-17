@@ -49,7 +49,6 @@ INSTALLED_APPS = [
     'accounts.apps.AccountsConfig',
     'trips.apps.TripsConfig',
     'integrations.apps.IntegrationsConfig',
-    "SCHEMA": "travelhub.schema.schema",
     'graphene_django'
 ]
 
