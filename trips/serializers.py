@@ -107,6 +107,7 @@ class DestinationSerializer(serializers.ModelSerializer):
             "trip",
             "city",
             "country",
+            "image_path",
             "arrival_date",
             "departure_date",
         ]
@@ -158,6 +159,7 @@ class TripSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "description",
+            "image_path",
             "start_date",
             "end_date",
             "status",
