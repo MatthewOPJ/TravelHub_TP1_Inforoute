@@ -36,10 +36,7 @@ from .serializers import (
 
 User = get_user_model()
 
-
-# --------------------------------------------------
 # Fonctions utilitaires
-# --------------------------------------------------
 
 def date_param(request, name):
     value = request.query_params.get(name)
