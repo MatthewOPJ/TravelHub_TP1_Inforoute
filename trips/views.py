@@ -24,7 +24,6 @@ from .permissions import (
     can_edit_content,
     visible_trips,
 )
-
 from .serializers import (
     ActivitySerializer,
     AddParticipantSerializer,
@@ -38,7 +37,9 @@ from .serializers import (
 User = get_user_model()
 
 
-# Trouve la date à partir de l'URL
+# --------------------------------------------------
+# Fonctions utilitaires
+# --------------------------------------------------
 
 def date_param(request, name):
     value = request.query_params.get(name)
@@ -70,11 +71,12 @@ def number_param(request, name):
         })
 
 
-# Gestion des voyages
+# --------------------------------------------------
+# Voyages
+# --------------------------------------------------
 
 class TripViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsTripOwnerOrReadOnly]
-
     filter_backends = [OrderingFilter]
 
     ordering_fields = [
@@ -85,11 +87,10 @@ class TripViewSet(viewsets.ModelViewSet):
     ]
 
     def get_serializer_class(self):
-        return (
-            TripDetailSerializer
-            if self.action == "retrieve"
-            else TripSerializer
-        )
+        if self.action == "retrieve":
+            return TripDetailSerializer
+
+        return TripSerializer
 
     def get_queryset(self):
         params = self.request.query_params
@@ -116,17 +117,54 @@ class TripViewSet(viewsets.ModelViewSet):
         if params.get("owned") in ("1", "true", "True"):
             trips = trips.filter(owner=self.request.user)
 
-        if date_param(self.request, "start_after"):
-            trips = trips.filter(
-                start_date__gte=date_param(self.request, "start_after")
-            )
+        start_after = date_param(self.request, "start_after")
+        if start_after:
+            trips = trips.filter(start_date__gte=start_after)
 
-        if date_param(self.request, "start_before"):
-            trips = trips.filter(
-                start_date__lte=date_param(self.request, "start_before")
-            )
+        start_before = date_param(self.request, "start_before")
+        if start_before:
+            trips = trips.filter(start_date__lte=start_before)
 
         return trips
+
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path="image",
+        permission_classes=[IsAuthenticated],
+    )
+    def update_image(self, request, pk=None):
+        trip = self.get_object()
+
+        if not can_edit_content(request.user, trip):
+            return Response(
+                {"error": "Vous n'avez pas le droit de modifier cette image."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        image_path = request.data.get("image_path")
+
+        if not isinstance(image_path, str) or not image_path.strip():
+            return Response(
+                {"error": "Un chemin d'image valide est requis."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        image_path = image_path.strip()
+
+        if len(image_path) > 500:
+            return Response(
+                {"error": "Le chemin de l'image est trop long."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        trip.image_path = image_path
+        trip.save(update_fields=["image_path", "updated_at"])
+
+        return Response({
+            "message": "Image du voyage enregistrée.",
+            "image_path": trip.image_path,
+        })
 
     @action(
         detail=True,
@@ -141,7 +179,6 @@ class TripViewSet(viewsets.ModelViewSet):
                 trip.participations.select_related("user"),
                 many=True,
             )
-
             return Response(serializer.data)
 
         serializer = AddParticipantSerializer(data=request.data)
@@ -197,27 +234,24 @@ class TripViewSet(viewsets.ModelViewSet):
     def duplicate(self, request, pk=None):
         trip = get_object_or_404(self.get_queryset(), pk=pk)
 
-        copy = services.duplicate_trip(trip, request.user)
+        duplicated_trip = services.duplicate_trip(trip, request.user)
 
         return Response(
             TripSerializer(
-                copy,
+                duplicated_trip,
                 context={"request": request},
             ).data,
             status=status.HTTP_201_CREATED,
         )
 
 
-# Gestion des destinations
+# --------------------------------------------------
+# Destinations
+# --------------------------------------------------
 
 class DestinationViewSet(viewsets.ModelViewSet):
     serializer_class = DestinationSerializer
-
-    permission_classes = [
-        IsAuthenticated,
-        CanEditTripContent,
-    ]
-
+    permission_classes = [IsAuthenticated, CanEditTripContent]
     filter_backends = [OrderingFilter]
 
     ordering_fields = [
@@ -228,18 +262,21 @@ class DestinationViewSet(viewsets.ModelViewSet):
     ]
 
     def get_serializer_class(self):
-        return (
-            DestinationWithActivitiesSerializer
-            if self.action == "retrieve"
-            else DestinationSerializer
-        )
+        if self.action == "retrieve":
+            return DestinationWithActivitiesSerializer
+
+        return DestinationSerializer
 
     def get_queryset(self):
         params = self.request.query_params
 
-        destinations = Destination.objects.filter(
-            trip__in=visible_trips(self.request.user)
-        ).select_related("trip").prefetch_related("activities")
+        destinations = (
+            Destination.objects.filter(
+                trip__in=visible_trips(self.request.user)
+            )
+            .select_related("trip")
+            .prefetch_related("activities")
+        )
 
         if params.get("trip"):
             destinations = destinations.filter(
@@ -258,26 +295,59 @@ class DestinationViewSet(viewsets.ModelViewSet):
 
         return destinations
 
+    @action(
+        detail=True,
+        methods=["patch"],
+        url_path="image",
+        permission_classes=[IsAuthenticated],
+    )
+    def update_image(self, request, pk=None):
+        destination = self.get_object()
+
+        if not can_edit_content(request.user, destination.trip):
+            return Response(
+                {"error": "Vous n'avez pas le droit de modifier cette image."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        image_path = request.data.get("image_path")
+
+        if not isinstance(image_path, str) or not image_path.strip():
+            return Response(
+                {"error": "Un chemin d'image valide est requis."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        image_path = image_path.strip()
+
+        if len(image_path) > 500:
+            return Response(
+                {"error": "Le chemin de l'image est trop long."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        destination.image_path = image_path
+        destination.save(update_fields=["image_path"])
+
+        return Response({
+            "message": "Image de la destination enregistrée.",
+            "image_path": destination.image_path,
+        })
+
     @extend_schema(responses={200: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["get"])
     def details(self, request, pk=None):
         destination = self.get_object()
-
-        return Response(
-            get_destination_details(destination)
-        )
+        return Response(get_destination_details(destination))
 
 
-# Gestion des activités
+# --------------------------------------------------
+# Activités
+# --------------------------------------------------
 
 class ActivityViewSet(viewsets.ModelViewSet):
     serializer_class = ActivitySerializer
-
-    permission_classes = [
-        IsAuthenticated,
-        CanEditTripContent,
-    ]
-
+    permission_classes = [IsAuthenticated, CanEditTripContent]
     filter_backends = [OrderingFilter]
 
     ordering_fields = [
@@ -311,24 +381,20 @@ class ActivityViewSet(viewsets.ModelViewSet):
                 category=params["category"]
             )
 
-        if date_param(self.request, "date_from"):
-            activities = activities.filter(
-                date__gte=date_param(self.request, "date_from")
-            )
+        date_from = date_param(self.request, "date_from")
+        if date_from:
+            activities = activities.filter(date__gte=date_from)
 
-        if date_param(self.request, "date_to"):
-            activities = activities.filter(
-                date__lte=date_param(self.request, "date_to")
-            )
+        date_to = date_param(self.request, "date_to")
+        if date_to:
+            activities = activities.filter(date__lte=date_to)
 
-        if number_param(self.request, "min_cost") is not None:
-            activities = activities.filter(
-                cost__gte=number_param(self.request, "min_cost")
-            )
+        min_cost = number_param(self.request, "min_cost")
+        if min_cost is not None:
+            activities = activities.filter(cost__gte=min_cost)
 
-        if number_param(self.request, "max_cost") is not None:
-            activities = activities.filter(
-                cost__lte=number_param(self.request, "max_cost")
-            )
+        max_cost = number_param(self.request, "max_cost")
+        if max_cost is not None:
+            activities = activities.filter(cost__lte=max_cost)
 
         return activities
